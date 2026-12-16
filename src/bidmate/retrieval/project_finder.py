@@ -48,6 +48,7 @@ AGENCY_ALIASES = {
     "을지대": ("을지대학교",),
     "대전대": ("대전대학교",),
     "조선대": ("조선대학교",),
+    "korea paralympic committee": ("대한장애인체육회",),
 }
 
 # 질문에 붙는 조사
@@ -127,6 +128,11 @@ def _tokenize(text: str) -> set[str]:
     tokens: set[str] = set()
 
     for original_token in raw_tokens:
+        # 영문/숫자 뒤에 조사가 붙으면("BioIN에서") 글자 종류가 갈려서 조사만 혼자
+        # 토큰이 된다. 혼자 남은 조사는 꾸밀 말이 없어 내용이 아니니 버린다.
+        if original_token in PARTICLES:
+            continue
+
         token = original_token
 
         # 질문에 붙은 조사 제거
@@ -225,6 +231,17 @@ def _match_project_tokens(
             matched.add(query_token)
 
     return matched
+
+
+def _has_word_boundary(compact_text: str, start: int, end: int) -> bool:
+    """압축한 문자열에서 [start, end) 구간 양옆이 한글/영문/숫자로 이어지지 않는지 본다.
+
+    "업무지원시스템 구축" 제목이 "통합업무지원시스템 구축사업"처럼 다른 글자에
+    붙어 나올 때, 그 다른 글자까지 묶어서 같은 제목이라고 잘못 보지 않기 위함이다.
+    """
+    before_ok = start == 0 or not re.match(r"[가-힣a-z0-9]", compact_text[start - 1])
+    after_ok = end == len(compact_text) or not re.match(r"[가-힣a-z0-9]", compact_text[end])
+    return before_ok and after_ok
 
 
 def _compact_agency_name(text: str) -> str:
@@ -339,6 +356,13 @@ GENERIC_QUERY_TERMS = {
     "보여줘",
     "입찰",
     "입찰공고",
+    "기관",
+    "발주",
+    "어떤",
+    "어디",
+    "무엇",
+    "무엇인",  # "무엇인가"에서 조사 "가"만 떼어지고 남는 꼴
+    "추진하",  # "추진하는"에서 조사 없이 어미만 남는 꼴
 }
 
 
@@ -443,7 +467,11 @@ def _find_project_ids(
         title = re.sub(r"\s+", "", _normalize(project.project_name))
         if len(title) < 4:
             continue
-        positions = [(m.start(), m.end()) for m in re.finditer(re.escape(title), compact_question)]
+        positions = [
+            (m.start(), m.end())
+            for m in re.finditer(re.escape(title), compact_question)
+            if _has_word_boundary(compact_question, m.start(), m.end())
+        ]
         independent = [
             (start, end)
             for start, end in positions

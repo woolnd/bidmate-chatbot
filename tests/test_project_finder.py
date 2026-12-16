@@ -260,3 +260,59 @@ def test_shared_word_does_not_pull_in_other_project_by_itself():
     ]
     assert find_project_ids("새봄공단 클라우드 전환 마감", projects) == ["migration"]
     assert find_project_ids("새봄공단 클라우드 관제 기간", projects) == ["monitoring"]
+
+
+def test_title_glued_to_other_characters_is_not_treated_as_exact_title():
+    """제목 앞뒤에 다른 글자가 바로 붙어 있으면 그 글자까지 같은 제목으로 보지 않는다.
+
+    "업무지원시스템 구축"의 앞에 "통합"이, 뒤에 "사업"이 그대로 붙어버린
+    "통합업무지원시스템 구축사업"을 같은 제목이라고 잘못 인식해서, 전체
+    기관 사업을 다 돌려주던 문제의 재현.
+    """
+    projects = [
+        ProjectInfo("workflow", "새봄공단", "업무지원시스템 구축", None, None),
+        ProjectInfo("papers", "새봄공단", "전자문서관리시스템 운영", None, None),
+    ]
+    assert find_project_ids("새봄공단 통합업무지원시스템 구축 사업 예산", projects) == []
+    assert find_project_ids("새봄공단 업무지원시스템 구축사업 예산", projects) == ["workflow"]
+
+
+def test_generic_institution_word_does_not_dilute_coverage():
+    """"기관"처럼 어느 사업명에도 없는 흔한 질문 단어가, 다른 사업명 속 단어와 우연히
+    겹쳐서 coverage를 희석시켜 정답 사업을 놓치지 않는다.
+    """
+    projects = [
+        ProjectInfo(
+            "laos",
+            "한국사회보장정보원",
+            "라오스 보건의료정보화 협력을 위한 사전타당성 조사",
+            None,
+            None,
+        ),
+        ProjectInfo("other", "다른기관", "민원처리 기관 통합 시스템", None, None),
+    ]
+    assert find_project_ids("라오스 보건의료정보화 사업 발주 기관은 어디인가?", projects) == [
+        "laos"
+    ]
+
+
+def test_orphaned_particle_after_latin_word_is_dropped():
+    """영문 기관명 뒤에 조사가 붙으면("BioIN에서") 한글/영문 글자 종류가 갈려서
+    조사만 혼자 토큰이 되는데, 이 조사 토큰이 질문 단어로 남아 매칭을 막지 않는다.
+    """
+    projects = [
+        ProjectInfo(
+            "bioin-project", "BioIN", "의료기기산업 종합정보시스템 기능개선 사업", None, None
+        ),
+    ]
+    assert find_project_ids("BioIN에서 추진하는 사업은 무엇인가?", projects) == ["bioin-project"]
+
+
+def test_korea_paralympic_committee_alias_matches_agency():
+    """영문 공식 명칭으로 물어도 한글 기관명 사업을 찾는다."""
+    projects = [
+        ProjectInfo("kpc", "대한장애인체육회", "2025년 전국장애인체육대회 전산 시스템", None, None),
+    ]
+    assert find_project_ids(
+        "KOREA PARALYMPIC COMMITTEE 가 추진하는 사업은 무엇인가?", projects
+    ) == ["kpc"]
